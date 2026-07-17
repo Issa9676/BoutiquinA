@@ -10,7 +10,7 @@ import Login from './Login'; // On importe notre nouvelle page de connexion !
 
 export default function App() {
   const [session, setSession] = useState(null);
-  const [ecranActif, setEcranActif] = useState("VENTES"); // ACCUEIL, VENTES, PRODUITS, CLIENTS, RAPPORTS
+  const [ecranActif, setEcranActif] = useState("ACCUEIL"); // ACCUEIL, VENTES, PRODUITS, CLIENTS, RAPPORTS
   const [catalogue, setCatalogue] = useState([]);
   const [panier, setPanier] = useState([]);
   const [recherche, setRecherche] = useState("");
