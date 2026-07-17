@@ -2,7 +2,8 @@ import React, { useState, useEffect } from 'react';
 import { 
   Plus, Minus, ShoppingCart, Search, Scan, RefreshCw, LogOut, 
   User, Users, UserPlus, Home, Package, Menu, BarChart2, 
-  FolderPlus, ChevronDown, ChevronUp, Edit2, Trash2, Check, XCircle
+  FolderPlus, ChevronDown, ChevronUp, Edit2, Trash2, Check, XCircle,
+  TrendingUp, AlertTriangle, ArrowRight, HelpCircle
 } from 'lucide-react';
 import { supabase } from './supabaseClient'; // On importe notre connexion !
 import Login from './Login'; // On importe notre nouvelle page de connexion !
@@ -32,7 +33,7 @@ export default function App() {
   const [remise, setRemise] = useState(0);
   
   // États pour les options B, C et Option 2 (Rapports améliorés)
-  const [statsJour, setStatsJour] = useState({ chiffreAffaires: 0, nbVentes: 0, articlesVendus: 0 });
+  const [statsJour, setStatsJour] = useState({ chiffreAffaires: 0, nbVentes: 0, articlesVendus: 0, benefice: 0 });
   const [ventesDuJour, setVentesDuJour] = useState([]);
   const [repartitionPaiements, setRepartitionPaiements] = useState({ ESPECES: 0, MOBILE_MONEY: 0, CREDIT: 0 });
   const [produitEnEdition, setProduitEnEdition] = useState(null);
@@ -120,17 +121,33 @@ export default function App() {
       });
 
       let totalArticles = 0;
+      let beneficeEstime = 0;
+
       if (ventesToday && ventesToday.length > 0) {
         const listeIdsVentes = ventesToday.map(v => v.id);
         const { data: lignesToday } = await supabase
           .from('lignes_vente')
-          .select('quantite')
+          .select('quantite, prix_unitaire, produit_id, produits(prix_achat)')
           .in('vente_id', listeIdsVentes);
         
-        totalArticles = (lignesToday || []).reduce((sum, l) => sum + Number(l.quantite), 0);
+        if (lignesToday) {
+          totalArticles = lignesToday.reduce((sum, l) => sum + Number(l.quantite), 0);
+          
+          // Calcul du bénéfice théorique : (Prix Vente - Prix Achat) * Quantité
+          beneficeEstime = lignesToday.reduce((sum, l) => {
+            const pAchat = l.produits ? Number(l.produits.prix_achat) : 0;
+            const gain = Number(l.prix_unitaire) - pAchat;
+            return sum + (gain * Number(l.quantite));
+          }, 0);
+        }
       }
 
-      setStatsJour({ chiffreAffaires: totalCA, nbVentes: nombreVentes, articlesVendus: totalArticles });
+      setStatsJour({ 
+        chiffreAffaires: totalCA, 
+        nbVentes: nombreVentes, 
+        articlesVendus: totalArticles, 
+        benefice: beneficeEstime 
+      });
       setVentesDuJour(ventesToday || []);
       setRepartitionPaiements(répartition);
     } catch (err) {
@@ -378,6 +395,18 @@ export default function App() {
 
       if (lignesError) throw lignesError;
 
+      // Optionnel : si vente à crédit, on augmente automatiquement la dette du client !
+      if (modePaiement === 'CREDIT' && clientSelectionne) {
+        const clientConcerne = clients.find(c => String(c.id) === String(clientSelectionne));
+        if (clientConcerne) {
+          const nouvelleDette = Number(clientConcerne.montant_dette) + totalFinal;
+          await supabase
+            .from('clients')
+            .update({ montant_dette: nouvelleDette })
+            .eq('id', clientSelectionne);
+        }
+      }
+
       setCatalogue(prevCatalogue => 
         prevCatalogue.map(p => {
           const itemDansPanier = panier.find(item => String(item.id) === String(p.id));
@@ -411,6 +440,11 @@ export default function App() {
     setPanier([]);
   };
 
+  // Calculs pour l'accueil (Maquette 1)
+  const articlesHorsStock = catalogue.filter(p => p.quantite_stock === 0).length;
+  const articlesStockFaible = catalogue.filter(p => p.quantite_stock > 0 && p.quantite_stock <= 5).length;
+  const totalArticlesStock = catalogue.reduce((sum, p) => sum + Number(p.quantite_stock), 0);
+
   if (!session) {
     return <Login onLoginSuccess={(user) => setSession(true)} />;
   }
@@ -422,12 +456,12 @@ export default function App() {
     <div className="min-h-screen bg-gray-100 flex items-center justify-center p-4 antialiased">
       <div className="w-full max-w-md h-[850px] bg-gray-50 flex flex-col rounded-[32px] shadow-2xl overflow-hidden border border-gray-200 font-sans relative">
         
-        {/* En-tête Premium Global */}
-        <div className="bg-blue-800 text-white p-5 flex items-center justify-between shadow-md relative z-10">
+        {/* En-tête Premium Global - Dégradé Bleu Roi / Bleu Nuit de la maquette */}
+        <div className="bg-gradient-to-r from-blue-700 to-blue-900 text-white p-5 flex items-center justify-between shadow-md relative z-10">
           <div>
             <h1 className="text-xl font-black tracking-wide">BoutiquiNa ☁️</h1>
             <p className="text-[10px] text-blue-200 uppercase tracking-widest font-semibold">
-              {ecranActif}
+              {ecranActif === "ACCUEIL" ? "Pièces de rechange" : ecranActif}
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -473,10 +507,65 @@ export default function App() {
           
           {/* 1. ÉCRAN ACCUEIL */}
           {ecranActif === "ACCUEIL" && (
-            <div className="p-6 text-center space-y-4">
-              <div className="bg-blue-50 border border-blue-100 p-6 rounded-3xl shadow-sm">
-                <h2 className="text-xl font-black text-blue-900">Bienvenue sur BoutiquiNa 👋</h2>
-                <p className="text-xs text-gray-500 mt-1">Sélectionnez un onglet ci-dessous pour commencer à travailler.</p>
+            <div className="p-4 space-y-4 overflow-y-auto style-scrollbar flex-1">
+              <div>
+                <h2 className="text-lg font-black text-gray-800">Bonjour, Vendeur 👋</h2>
+                <p className="text-[11px] text-gray-400">Voici un aperçu de votre activité aujourd'hui</p>
+              </div>
+
+              {/* Ligne stats du jour */}
+              <div className="grid grid-cols-2 gap-3">
+                <div className="bg-white p-4 rounded-2xl border border-gray-100 shadow-sm flex flex-col justify-between h-28 relative overflow-hidden">
+                  <div>
+                    <span className="text-[10px] font-bold text-gray-400 uppercase tracking-wide">Ventes du jour</span>
+                    <p className="text-lg font-black text-gray-800 mt-1">{statsJour.chiffreAffaires.toLocaleString('fr-FR')} FCFA</p>
+                  </div>
+                  <div className="flex items-center text-[10px] font-bold text-green-500 gap-0.5">
+                    <TrendingUp className="w-3.5 h-3.5" />
+                    <span>En direct</span>
+                  </div>
+                </div>
+
+                <div className="bg-white p-4 rounded-2xl border border-gray-100 shadow-sm flex flex-col justify-between h-28 relative overflow-hidden">
+                  <div>
+                    <span className="text-[10px] font-bold text-gray-400 uppercase tracking-wide">Bénéfice du jour</span>
+                    <p className="text-lg font-black text-green-600 mt-1">{statsJour.benefice.toLocaleString('fr-FR')} FCFA</p>
+                  </div>
+                  <div className="text-[10px] font-bold text-green-500 bg-green-50 px-2 py-0.5 rounded-full w-max">
+                    estimé
+                  </div>
+                </div>
+              </div>
+
+              {/* Ligne stats du stock */}
+              <div className="grid grid-cols-2 gap-3">
+                <div className="bg-white p-4 rounded-2xl border border-gray-100 shadow-sm flex flex-col justify-between h-24">
+                  <span className="text-[10px] font-bold text-gray-400 uppercase tracking-wide">Produits en stock</span>
+                  <div>
+                    <p className="text-2xl font-black text-gray-800">{totalArticlesStock}</p>
+                    <p className="text-[10px] text-gray-400">articles au total</p>
+                  </div>
+                </div>
+
+                <div className="bg-red-50/50 p-4 rounded-2xl border border-red-100 shadow-sm flex flex-col justify-between h-24">
+                  <span className="text-[10px] font-bold text-red-700 uppercase tracking-wide flex items-center gap-1">
+                    <AlertTriangle className="w-3 h-3" /> Ruptures ou Faibles
+                  </span>
+                  <div>
+                    <p className="text-2xl font-black text-red-800">{articlesHorsStock + articlesStockFaible}</p>
+                    <p className="text-[10px] text-red-400">à réapprovisionner</p>
+                  </div>
+                </div>
+              </div>
+
+              {/* Mini Guide d'utilisation */}
+              <div className="bg-blue-50 border border-blue-100 p-4 rounded-2xl space-y-2">
+                <h4 className="text-xs font-black text-blue-900 flex items-center gap-1.5">
+                  <HelpCircle className="w-4 h-4 text-blue-600" /> Astuce rapide
+                </h4>
+                <p className="text-[11px] text-blue-850 leading-relaxed font-medium">
+                  Rendez-vous dans l'onglet <strong>Caisse</strong> pour scanner ou sélectionner les pièces à vendre. Utilisez le bouton <strong>Stock</strong> pour modifier rapidement vos prix d'achat/vente.
+                </p>
               </div>
             </div>
           )}
@@ -882,12 +971,12 @@ export default function App() {
             </div>
           )}
 
-          {/* 5. ÉCRAN RAPPORTS AMÉLIORÉS (OPTION 2) */}
+          {/* 5. ÉCRAN RAPPORTS AMÉLIORÉS */}
           {ecranActif === "RAPPORTS" && (
             <div className="p-4 space-y-4 flex-1 overflow-y-auto style-scrollbar pb-16">
               
               {/* Carte Chiffre d'Affaires */}
-              <div className="bg-blue-900 text-white p-5 rounded-2xl shadow-sm text-center">
+              <div className="bg-gradient-to-r from-blue-700 to-blue-900 text-white p-5 rounded-2xl shadow-sm text-center">
                 <h3 className="text-xs font-bold tracking-wider uppercase opacity-70">Chiffre d'Affaires du Jour</h3>
                 <p className="text-3xl font-black mt-1">{statsJour.chiffreAffaires.toLocaleString('fr-FR')} F</p>
               </div>
@@ -920,7 +1009,7 @@ export default function App() {
                           <span>{m.label}</span>
                           <span>{m.value.toLocaleString('fr-FR')} F ({pourcentage}%)</span>
                         </div>
-                        <div className="w-full bg-gray-150 h-2 rounded-full overflow-hidden">
+                        <div className="w-full bg-gray-200 h-2 rounded-full overflow-hidden">
                           <div className={`${m.color} h-full transition-all duration-500`} style={{ width: `${pourcentage}%` }}></div>
                         </div>
                       </div>
