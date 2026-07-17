@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { 
   Plus, Minus, ShoppingCart, Search, Scan, RefreshCw, LogOut, 
   User, Users, UserPlus, Home, Package, Menu, BarChart2, 
-  FolderPlus, ChevronDown, ChevronUp, Edit2, Trash2 
+  FolderPlus, ChevronDown, ChevronUp, Edit2, Trash2, Check, XCircle
 } from 'lucide-react';
 import { supabase } from './supabaseClient'; // On importe notre connexion !
 import Login from './Login'; // On importe notre nouvelle page de connexion !
@@ -31,14 +31,20 @@ export default function App() {
   const [modePaiement, setModePaiement] = useState("ESPECES");
   const [remise, setRemise] = useState(0);
   
-  // États pour les options B et C
+  // États pour les options B, C et Option 2 (Rapports améliorés)
   const [statsJour, setStatsJour] = useState({ chiffreAffaires: 0, nbVentes: 0, articlesVendus: 0 });
+  const [ventesDuJour, setVentesDuJour] = useState([]);
+  const [repartitionPaiements, setRepartitionPaiements] = useState({ ESPECES: 0, MOBILE_MONEY: 0, CREDIT: 0 });
   const [produitEnEdition, setProduitEnEdition] = useState(null);
   const [editPrixVente, setEditPrixVente] = useState("");
   
   // États pour créer un nouveau client
   const [nouveauNom, setNouveauNom] = useState("");
   const [nouveauTelephone, setNouveauTelephone] = useState("");
+
+  // États pour le remboursement de dette (Option 1)
+  const [clientEnRemboursement, setClientEnRemboursement] = useState(null);
+  const [montantRemboursement, setMontantRemboursement] = useState("");
 
   // 1. Vérifier si un utilisateur est déjà connecté au démarrage
   useEffect(() => {
@@ -88,18 +94,30 @@ export default function App() {
     setClients(data || []);
   };
 
+  // ✅ CHARGEMENT DYNAMIQUE DES RAPPORTS, GRAPHIQUE ET HISTORIQUE DU JOUR (OPTION 2)
   const chargerRapportsDuJour = async () => {
     try {
       const aujourdhui = new Date().toISOString().split('T')[0];
+      
+      // Récupérer les ventes du jour triées par date (récente en premier)
       const { data: ventesToday, error: vError } = await supabase
         .from('ventes')
-        .select('id, montant_total')
-        .gte('cree_le', `${aujourdhui}T00:00:00Z`);
+        .select('*, clients(nom)')
+        .gte('cree_le', `${aujourdhui}T00:00:00Z`)
+        .order('cree_le', { ascending: false });
 
       if (vError) throw vError;
 
       const totalCA = (ventesToday || []).reduce((sum, v) => sum + Number(v.montant_total), 0);
       const nombreVentes = (ventesToday || []).length;
+
+      // Calcul de la répartition pour le mini-graphique
+      const répartition = { ESPECES: 0, MOBILE_MONEY: 0, CREDIT: 0 };
+      (ventesToday || []).forEach(v => {
+        if (répartition[v.mode_paiement] !== undefined) {
+          répartition[v.mode_paiement] += Number(v.montant_total);
+        }
+      });
 
       let totalArticles = 0;
       if (ventesToday && ventesToday.length > 0) {
@@ -113,8 +131,59 @@ export default function App() {
       }
 
       setStatsJour({ chiffreAffaires: totalCA, nbVentes: nombreVentes, articlesVendus: totalArticles });
+      setVentesDuJour(ventesToday || []);
+      setRepartitionPaiements(répartition);
     } catch (err) {
       console.error("Erreur rapports :", err.message);
+    }
+  };
+
+  // ✅ ANNULATION D'UNE VENTE AVEC RESTAURATION DES STOCKS (OPTION 2)
+  const annulerVente = async (venteId) => {
+    if (!window.confirm("⚠️ Voulez-vous vraiment annuler cette vente ? Cela va restituer les stocks et supprimer la transaction.")) return;
+
+    try {
+      // 1. Récupérer les lignes de la vente pour connaître les quantités à restituer
+      const { data: lignes, error: lError } = await supabase
+        .from('lignes_vente')
+        .select('produit_id, quantite')
+        .eq('vente_id', venteId);
+
+      if (lError) throw lError;
+
+      // 2. Mettre à jour les stocks de chaque produit en base de données
+      for (const ligne of lignes) {
+        const produitActuel = catalogue.find(p => String(p.id) === String(ligne.produit_id));
+        if (produitActuel) {
+          const nouveauStock = produitActuel.quantite_stock + ligne.quantite;
+          
+          // Mise à jour en BDD
+          const { error: stockError } = await supabase
+            .from('produits')
+            .update({ quantite_stock: nouveauStock })
+            .eq('id', ligne.produit_id);
+
+          if (stockError) throw stockError;
+        }
+      }
+
+      // 3. Supprimer la vente (les lignes de vente associées se suppriment en cascade via la BDD)
+      const { error: deleteError } = await supabase
+        .from('ventes')
+        .delete()
+        .eq('id', venteId);
+
+      if (deleteError) throw deleteError;
+
+      alert("🎉 Vente annulée et stocks restitués !");
+      
+      // Actualiser les données globales
+      await recupererProduits();
+      await recupererClients();
+      await chargerRapportsDuJour();
+
+    } catch (error) {
+      alert("Erreur lors de l'annulation : " + error.message);
     }
   };
 
@@ -146,7 +215,6 @@ export default function App() {
     }
   };
 
-  // ✅ CORRECTION OPTIMISTE DE L'AJUSTEMENT MANUEL DE STOCK HORS VENTE
   const ajusterStockDirect = async (id, quantiteActuelle, changement) => {
     const nouvelleQuantite = Math.max(0, quantiteActuelle + changement);
     
@@ -205,6 +273,38 @@ export default function App() {
     }
   };
 
+  const enregistrerRemboursement = async (clientId, detteActuelle) => {
+    const montant = Number(montantRemboursement);
+    if (!montant || isNaN(montant) || montant <= 0) {
+      alert("Veuillez entrer un montant valide.");
+      return;
+    }
+
+    if (montant > detteActuelle) {
+      alert(`⚠️ Le montant du remboursement (${montant} F) dépasse la dette actuelle (${detteActuelle} F).`);
+      return;
+    }
+
+    const nouvelleDette = Math.max(0, detteActuelle - montant);
+
+    setClients(prev => prev.map(c => String(c.id) === String(clientId) ? { ...c, montant_dette: nouvelleDette } : c));
+    setClientEnRemboursement(null);
+    setMontantRemboursement("");
+
+    try {
+      const { error } = await supabase
+        .from('clients')
+        .update({ montant_dette: nouvelleDette })
+        .eq('id', clientId);
+
+      if (error) throw error;
+      alert("Dette mise à jour avec succès !");
+    } catch (error) {
+      alert("Erreur de mise à jour de la dette : " + error.message);
+      await recupererClients();
+    }
+  };
+
   const ajouterAuPanier = (produit) => {
     if (!produit || !produit.id) return;
     setPanier((panierActuel) => {
@@ -232,13 +332,11 @@ export default function App() {
   const sousTotal = panier.reduce((sum, item) => sum + (Number(item.prix_vente) * item.quantite), 0);
   const totalFinal = Math.max(0, sousTotal - Number(remise));
 
-  // ✅ VERSION CORRIGÉE : PLUS DE DOUBLE DÉCOMPTE DÛ AU RECHARGEMENT SYNCHRONE
   const validerVente = async () => {
     if (panier.length === 0 || enCoursEnregistrement) return;
 
     setEnCoursEnregistrement(true);
 
-    // SÉCURITÉ : Vérifier si un produit dépasse le stock actuel affiché
     for (const item of panier) {
       const produitReel = catalogue.find(p => String(p.id) === String(item.id));
       if (produitReel && item.quantite > produitReel.quantite_stock) {
@@ -251,7 +349,6 @@ export default function App() {
     try {
       const refVente = `REF-${Date.now()}`;
 
-      // 1. Enregistrer la vente principale
       const { data: venteData, error: venteError } = await supabase
         .from('ventes')
         .insert([
@@ -268,7 +365,6 @@ export default function App() {
       if (venteError) throw venteError;
       const venteId = venteData[0].id;
 
-      // 2. Préparer les lignes
       const lignes = panier.map(item => ({
         vente_id: venteId,
         produit_id: item.id,
@@ -276,14 +372,12 @@ export default function App() {
         prix_unitaire: Number(item.prix_vente)
       }));
 
-      // 3. Insérer les lignes (déclenche le Trigger Supabase -1 en BDD)
       const { error: lignesError } = await supabase
         .from('lignes_vente')
         .insert(lignes);
 
       if (lignesError) throw lignesError;
 
-      // 4. PREMIÈRE CORRECTION : On met à jour l'affichage React manuellement 
       setCatalogue(prevCatalogue => 
         prevCatalogue.map(p => {
           const itemDansPanier = panier.find(item => String(item.id) === String(p.id));
@@ -294,7 +388,6 @@ export default function App() {
         })
       );
 
-      // 5. NETTOYAGE DU PANIER ET FORMULAIRES
       setPanier([]);
       setClientSelectionne("");
       setModePaiement("ESPECES");
@@ -302,7 +395,6 @@ export default function App() {
 
       alert("🎉 Vente enregistrée avec succès !");
       
-      // 6. DEUXIÈME CORRECTION : On ne recharge QUE les clients pour les dettes.
       await recupererClients();
       await chargerRapportsDuJour();
 
@@ -322,6 +414,9 @@ export default function App() {
   if (!session) {
     return <Login onLoginSuccess={(user) => setSession(true)} />;
   }
+
+  // Calcul du montant max de transaction pour dimensionner le graphique
+  const totalGraph = (repartitionPaiements.ESPECES + repartitionPaiements.MOBILE_MONEY + repartitionPaiements.CREDIT) || 1;
 
   return (
     <div className="min-h-screen bg-gray-100 flex items-center justify-center p-4 antialiased">
@@ -637,7 +732,6 @@ export default function App() {
                 ))}
               </div>
 
-              {/* LISTE DES PRODUITS EN STOCK FILTRÉE AVEC AJUSTEMENT DU STOCK SÉCURISÉ */}
               <div className="flex-1 overflow-y-auto p-4 space-y-2 style-scrollbar">
                 {catalogue.length === 0 ? (
                   <p className="text-center text-xs text-gray-400 py-6">Aucun article enregistré.</p>
@@ -736,28 +830,69 @@ export default function App() {
 
               <div className="flex-1 overflow-y-auto p-4 space-y-2 style-scrollbar">
                 {clients.map((c) => (
-                  <div key={`client-${c.id}`} className="flex justify-between items-center bg-white p-4 border border-gray-100 rounded-2xl shadow-sm">
-                    <div>
-                      <p className="font-bold text-sm text-gray-800">{c.nom}</p>
-                      <p className="text-xs text-gray-400 mt-0.5">{c.telephone || "Pas de numéro"}</p>
+                  <div key={`client-${c.id}`} className="flex flex-col bg-white p-4 border border-gray-100 rounded-2xl shadow-sm gap-2">
+                    <div className="flex justify-between items-center">
+                      <div>
+                        <p className="font-bold text-sm text-gray-800">{c.nom}</p>
+                        <p className="text-xs text-gray-400 mt-0.5">{c.telephone || "Pas de numéro"}</p>
+                      </div>
+                      
+                      <div className="flex items-center gap-2">
+                        <span className={`text-xs font-black px-3 py-1 rounded-xl border ${Number(c.montant_dette) > 0 ? 'bg-red-50 text-red-700 border-red-100' : 'bg-green-50 text-green-700 border-green-100'}`}>
+                          {Number(c.montant_dette).toLocaleString('fr-FR')} F
+                        </span>
+                        
+                        {Number(c.montant_dette) > 0 && clientEnRemboursement !== c.id && (
+                          <button 
+                            onClick={() => { setClientEnRemboursement(c.id); setMontantRemboursement(""); }}
+                            className="bg-blue-50 border border-blue-200 text-blue-700 text-[10px] font-bold px-2.5 py-1 rounded-xl transition-all"
+                          >
+                            Régler
+                          </button>
+                        )}
+                      </div>
                     </div>
-                    <span className={`text-xs font-black px-3 py-1 rounded-xl border ${Number(c.montant_dette) > 0 ? 'bg-red-50 text-red-700 border-red-100' : 'bg-green-50 text-green-700 border-green-100'}`}>
-                      {Number(c.montant_dette).toLocaleString('fr-FR')} F
-                    </span>
+
+                    {clientEnRemboursement === c.id && (
+                      <div className="flex items-center gap-2 mt-1 bg-gray-50 p-2 rounded-xl border border-gray-150 transition-all">
+                        <input 
+                          type="number" 
+                          placeholder="Montant remboursé (F)..." 
+                          className="flex-1 p-1.5 text-xs bg-white border border-gray-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-blue-500 font-medium"
+                          value={montantRemboursement}
+                          onChange={(e) => setMontantRemboursement(e.target.value)}
+                        />
+                        <button 
+                          onClick={() => enregistrerRemboursement(c.id, Number(c.montant_dette))}
+                          className="p-1.5 bg-green-600 text-white rounded-lg hover:bg-green-700 shadow-sm transition-all"
+                        >
+                          <Check className="w-3.5 h-3.5" />
+                        </button>
+                        <button 
+                          onClick={() => setClientEnRemboursement(null)}
+                          className="p-1.5 bg-gray-400 text-white text-xs font-bold rounded-lg hover:bg-gray-500 shadow-sm transition-all"
+                        >
+                          X
+                        </button>
+                      </div>
+                    )}
                   </div>
                 ))}
               </div>
             </div>
           )}
 
-          {/* 5. ÉCRAN RAPPORTS */}
+          {/* 5. ÉCRAN RAPPORTS AMÉLIORÉS (OPTION 2) */}
           {ecranActif === "RAPPORTS" && (
-            <div className="p-4 space-y-4 flex-1 overflow-y-auto style-scrollbar">
+            <div className="p-4 space-y-4 flex-1 overflow-y-auto style-scrollbar pb-16">
+              
+              {/* Carte Chiffre d'Affaires */}
               <div className="bg-blue-900 text-white p-5 rounded-2xl shadow-sm text-center">
                 <h3 className="text-xs font-bold tracking-wider uppercase opacity-70">Chiffre d'Affaires du Jour</h3>
                 <p className="text-3xl font-black mt-1">{statsJour.chiffreAffaires.toLocaleString('fr-FR')} F</p>
               </div>
 
+              {/* Statistiques rapides */}
               <div className="grid grid-cols-2 gap-2">
                 <div className="bg-white p-4 rounded-2xl border border-gray-100 shadow-sm text-center">
                   <p className="text-[10px] font-bold text-gray-400 uppercase">Transactions</p>
@@ -768,6 +903,74 @@ export default function App() {
                   <p className="text-xl font-black text-blue-600">{statsJour.articlesVendus}</p>
                 </div>
               </div>
+
+              {/* Mini-Graphique Répartition Ventes (Pur CSS/HTML) */}
+              <div className="bg-white p-4 rounded-2xl border border-gray-100 shadow-sm">
+                <h3 className="text-[11px] font-black text-gray-400 uppercase tracking-wider mb-4">Modes de Paiement</h3>
+                <div className="space-y-3">
+                  {[
+                    { label: '💵 Espèces', value: repartitionPaiements.ESPECES, color: 'bg-green-500' },
+                    { label: '📱 Mobile Money', value: repartitionPaiements.MOBILE_MONEY, color: 'bg-blue-500' },
+                    { label: '🤝 Crédit', value: repartitionPaiements.CREDIT, color: 'bg-red-400' }
+                  ].map(m => {
+                    const pourcentage = totalGraph > 1 ? Math.min(100, Math.round((m.value / totalGraph) * 100)) : 0;
+                    return (
+                      <div key={m.label} className="space-y-1">
+                        <div className="flex justify-between text-xs font-bold text-gray-700">
+                          <span>{m.label}</span>
+                          <span>{m.value.toLocaleString('fr-FR')} F ({pourcentage}%)</span>
+                        </div>
+                        <div className="w-full bg-gray-150 h-2 rounded-full overflow-hidden">
+                          <div className={`${m.color} h-full transition-all duration-500`} style={{ width: `${pourcentage}%` }}></div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Historique du Jour avec option d'Annulation */}
+              <div className="space-y-2">
+                <h3 className="text-[11px] font-black text-gray-400 uppercase tracking-wider pl-1">Ventes du jour</h3>
+                
+                {ventesDuJour.length === 0 ? (
+                  <p className="text-center text-xs text-gray-400 py-6 bg-white rounded-2xl border border-dashed border-gray-200">Aucune vente enregistrée aujourd'hui.</p>
+                ) : (
+                  <div className="space-y-2">
+                    {ventesDuJour.map((v) => {
+                      const heure = new Date(v.cree_le).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+                      return (
+                        <div key={`vente-${v.id}`} className="bg-white p-3.5 border border-gray-100 rounded-2xl shadow-sm flex items-center justify-between">
+                          <div className="space-y-0.5">
+                            <div className="flex items-center gap-1.5">
+                              <span className="text-[10px] font-bold text-gray-400">{heure}</span>
+                              <span className="text-xs font-black text-gray-800">{Number(v.montant_total).toLocaleString('fr-FR')} F</span>
+                            </div>
+                            <p className="text-[10px] text-gray-400 truncate max-w-[180px]">
+                              {v.reference} • {v.clients ? v.clients.nom : "Passage"}
+                            </p>
+                          </div>
+
+                          <div className="flex items-center gap-2">
+                            <span className={`text-[9px] font-bold px-2 py-0.5 rounded-lg border ${v.mode_paiement === 'ESPECES' ? 'bg-green-50 text-green-700 border-green-100' : v.mode_paiement === 'MOBILE_MONEY' ? 'bg-blue-50 text-blue-700 border-blue-100' : 'bg-red-50 text-red-700 border-red-100'}`}>
+                              {v.mode_paiement === 'ESPECES' ? 'Espèces' : v.mode_paiement === 'MOBILE_MONEY' ? 'Mobile' : 'Crédit'}
+                            </span>
+                            
+                            <button 
+                              onClick={() => annulerVente(v.id)}
+                              className="text-red-500 hover:text-red-700 p-1 rounded-lg hover:bg-red-50 transition-all"
+                              title="Annuler cette vente"
+                            >
+                              <XCircle className="w-4 h-4" />
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
             </div>
           )}
 
