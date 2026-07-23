@@ -3,25 +3,46 @@
     "tasks": [
         {
             "label": "Start monorepo dev servers",
+            "dependsOn": [
+                "Start frontend",
+                "Start backend"
+            ],
+            "dependsOrder": "parallel",
+            "runOptions": {
+                "runOn": "folderOpen"
+            },
+            "problemMatcher": [],
+            "group": {
+                "kind": "build",
+                "isDefault": true
+            }
+        },
+        {
+            "label": "Start frontend",
             "type": "shell",
             "command": "npm run dev:frontend",
             "isBackground": true,
             "problemMatcher": [],
             "presentation": {
                 "reveal": "always",
-                "panel": "dedicated",
+                "panel": "split",
                 "clear": true
-            },
-            "dependsOn": [
-                "Start backend"
-            ]
+            }
         },
         {
             "label": "Start backend",
             "type": "shell",
             "command": "npm run dev:backend",
             "isBackground": true,
-            "problemMatcher": []
+            "problemMatcher": [],
+            "presentation": {
+                "reveal": "always",
+                "panel": "split",
+                "clear": true
+            },
+            "env": {
+                "PORT": "3001"
+            }
         }
     ]
 }
