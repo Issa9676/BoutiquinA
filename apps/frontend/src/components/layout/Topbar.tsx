@@ -86,26 +86,6 @@ export const Topbar: React.FC<TopbarProps> = ({ onToggleSidebar }) => {
 
       {/* Right section: Shop Selector + Actions + User Profile */}
       <div className="flex items-center gap-2 sm:gap-3">
-        {/* Active Shop Selector */}
-        <ShopSelector isSidebarVariant={false} />
-
-        {/* Quick New Shop Button */}
-        <button
-          onClick={openOnboarding}
-          className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200/80 rounded-2xl text-xs font-bold transition-all cursor-pointer"
-        >
-          <Plus className="w-3.5 h-3.5" />
-          <span>Générer Shop</span>
-        </button>
-
-        {/* Printer button */}
-        <IconButton
-          icon={<Printer className="w-4 h-4 text-slate-600" />}
-          onClick={handlePrint}
-          variant="ghost"
-          label="Imprimer la page"
-          title="Imprimer"
-        />
 
         {/* Notification Bell with Badge */}
         <div className="relative">

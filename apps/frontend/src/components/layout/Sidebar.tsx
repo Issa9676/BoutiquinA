@@ -6,12 +6,7 @@ import { SidebarLink } from './SidebarLink';
 import {
   LayoutDashboard,
   LogOut,
-  Store,
-  X,
   Plus,
-  PanelLeftClose,
-  PanelLeftOpen,
-  ChevronLeft,
   ChevronRight,
 } from 'lucide-react';
 import { ShopSelector } from './ShopSelector';
@@ -44,56 +39,6 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
       >
         {/* Header SaaS Logo + Collapse Toggle Button */}
         <div className="p-3.5 border-b border-white/10 space-y-3">
-          <div className="flex items-center justify-between">
-            <Link
-              to="/"
-              onClick={onClose}
-              className={`flex items-center gap-2.5 group ${
-                isSidebarCollapsed ? 'justify-center w-full' : ''
-              }`}
-            >
-              <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-indigo-600 to-emerald-500 flex items-center justify-center text-white font-black shadow-md group-hover:scale-105 transition-transform shrink-0">
-                <Store className="w-5 h-5" />
-              </div>
-              {!isSidebarCollapsed && (
-                <div className="overflow-hidden">
-                  <div className="flex items-center gap-1.5">
-                    <h1 className="text-base font-black text-white tracking-wide leading-none truncate">
-                      BoutiquiNa
-                    </h1>
-                    <span className="text-[9px] font-black uppercase font-mono px-1.5 py-0.2 rounded-md bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 shrink-0">
-                      SaaS
-                    </span>
-                  </div>
-                  <p className="text-[10px] text-slate-400 mt-0.5 font-medium truncate">
-                    Multi-Boutiques
-                  </p>
-                </div>
-              )}
-            </Link>
-
-            {/* Mobile close button */}
-            <button
-              type="button"
-              onClick={onClose}
-              className="p-1 text-slate-400 hover:text-white rounded-lg lg:hidden"
-            >
-              <X className="w-5 h-5" />
-            </button>
-
-            {/* Desktop Expand/Collapse Toggle Button */}
-            {!isSidebarCollapsed && (
-              <button
-                type="button"
-                onClick={toggleSidebarCollapsed}
-                title="Réduire le menu"
-                className="hidden lg:flex items-center justify-center p-1.5 text-slate-400 hover:text-white hover:bg-white/10 rounded-xl transition-colors cursor-pointer"
-              >
-                <ChevronLeft className="w-4 h-4" />
-              </button>
-            )}
-          </div>
-
           {/* Active Shop Selector Widget */}
           <ShopSelector isSidebarVariant={true} isCollapsed={isSidebarCollapsed} />
         </div>
@@ -151,14 +96,14 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
                 <span>Générer ma Boutique</span>
               </button>
 
-              <button
+              {/* <button
                 type="button"
                 onClick={logout}
                 className="w-full flex items-center gap-3 px-3 py-2 rounded-lg text-xs font-medium text-rose-300 hover:bg-rose-500/10 hover:text-rose-200 transition-colors cursor-pointer"
               >
                 <LogOut className="w-4 h-4 text-rose-400" />
                 <span>Déconnexion</span>
-              </button>
+              </button> */}
             </>
           ) : (
             <div className="flex flex-col items-center gap-2">
