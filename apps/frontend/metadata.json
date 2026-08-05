@@ -1,0 +1,6 @@
+{
+  "name": "BoutiquiNa",
+  "description": "Application de gestion et tableau de bord pour commerce de pièces détachées",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

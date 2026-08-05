@@ -1,0 +1,72 @@
+import { Debt } from '../types/debt';
+
+export const mockClientDebts: Debt[] = [
+  {
+    id: 'debt-1',
+    type: 'client',
+    entityId: 'cli-2',
+    entityName: 'Entreprise BA & Frères',
+    amountDue: 37000,
+    status: 'En retard',
+    dueDate: '10 Mai 2025',
+    lastMovementDate: '18 Mai 2025 (Paiement partiel 20k)',
+    notes: 'Relance téléphonique effectuée le 15 Mai',
+  },
+  {
+    id: 'debt-2',
+    type: 'client',
+    entityId: 'cli-4',
+    entityName: 'Garage Moderne Mbour',
+    amountDue: 58000,
+    status: 'En retard',
+    dueDate: '12 Mai 2025',
+    lastMovementDate: '17 Mai 2025 (Facture VTE-086)',
+    notes: 'Promesse de règlement pour la fin de semaine',
+  },
+  {
+    id: 'debt-3',
+    type: 'client',
+    entityId: 'cli-6',
+    entityName: 'Samba Kane Transports',
+    amountDue: 24500,
+    status: 'À jour',
+    dueDate: '25 Mai 2025',
+    lastMovementDate: '14 Mai 2025',
+    notes: 'Client régulier - Échéance respectée',
+  },
+  {
+    id: 'debt-4',
+    type: 'client',
+    entityId: 'cli-7',
+    entityName: 'Atelier Mécanique Thiès',
+    amountDue: 18000,
+    status: 'À jour',
+    dueDate: '30 Mai 2025',
+    lastMovementDate: '10 Mai 2025',
+  },
+];
+
+export const mockSupplierCredits: Debt[] = [
+  {
+    id: 'cred-1',
+    type: 'supplier',
+    entityId: 'sup-1',
+    entityName: 'SOTRA-Pièces SARL',
+    amountDue: 145000,
+    status: 'À jour',
+    dueDate: '30 Mai 2025',
+    lastMovementDate: '12 Mai 2025 (Livraison ACH-04)',
+    notes: 'Paiement à 30 jours',
+  },
+  {
+    id: 'cred-2',
+    type: 'supplier',
+    entityId: 'sup-2',
+    entityName: 'Plastiques du Sénégal',
+    amountDue: 62000,
+    status: 'En retard',
+    dueDate: '15 Mai 2025',
+    lastMovementDate: '01 Mai 2025',
+    notes: 'Acompte versé 50%',
+  },
+];
