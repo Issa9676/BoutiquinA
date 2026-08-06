@@ -11,5 +11,8 @@
     "dev:backend": "npm run start:dev --workspace apps/backend",
     "build": "npm run build --workspace apps/frontend && npm run build --workspace apps/backend",
     "install:all": "npm install"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4.3.3"
   }
 }
